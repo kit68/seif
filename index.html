@@ -9,7 +9,7 @@ input,textarea{width:100%;margin:4px 0}textarea{min-height:180px}button{cursor:p
 .p{background:var(--acc);color:#fff;border-color:var(--acc)}article{background:var(--card);border-left:5px solid var(--acc);padding:10px 14px;margin:10px 0;overflow-wrap:anywhere}
 pre{white-space:pre-wrap;font-family:ui-monospace,monospace;margin:6px 0}[hidden]{display:none!important}
 </style></head><body>
-<h1>Сейф</h1>
+<h1>Сейф <small style="font-size:12px;opacity:.6">версия 13</small></h1>
 <p id="nojs"><b>Программа не запущена: это предпросмотр. Сохраните файл и откройте его в Google Chrome.</b></p>
 <section id="lock">
 <input id="pw" type="password" placeholder="Пароль (новый сейф: от 8 символов)">
@@ -36,4 +36,5 @@ pre{white-space:pre-wrap;font-family:ui-monospace,monospace;margin:6px 0}[hidden
 <button class="p" id="ok">Сохранить</button><button id="no">Отмена</button></div>
 <div id="list"></div></section>
 <p id="msg" role="status"></p>
+<div id="status" hidden style="position:fixed;inset:0;z-index:5;background:var(--bg);padding:32px 20px;overflow:auto"><p id="st" role="status" style="white-space:pre-line;font-size:18px"></p><button class="p" id="s1" hidden></button><button id="s2" hidden></button></div>
 <script src="app.js"></script></body></html>

@@ -43,7 +43,7 @@ $('pw').onkeydown=e=>{if(e.key==='Enter')$('open').click()};
 $('lk').onclick=()=>{if(localStorage.dirty!=='0'&&localStorage.cid&&location.protocol!=='file:'){$('closing').hidden=false;scrollTo(0,0)}else location.reload()};
 $('cq').onclick=()=>location.reload();
 $('cc').onclick=()=>$('closing').hidden=true;
-$('cs').onclick=run(async()=>{await sync();location.reload()});
+$('cs').onclick=()=>doSync(true);
 let idle;const touch=()=>{clearTimeout(idle);idle=setTimeout(()=>key&&location.reload(),600000)};
 ['pointerdown','keydown'].forEach(e=>addEventListener(e,touch));
 
@@ -195,19 +195,39 @@ const token=()=>new Promise((res,rej)=>{
   if(!window.google){loadGoogle();return rej(Error('укажите Client ID в настройках, проверьте интернет и нажмите ещё раз'))}
   google.accounts.oauth2.initTokenClient({client_id:localStorage.cid,scope:'https://www.googleapis.com/auth/drive.file',
     callback:r=>{if(!r.access_token)return rej(Error(r.error));tok=r.access_token;tokEnd=Date.now()+3300000;res()},
-    error_callback:e=>rej(Error(e.type))}).requestAccessToken({prompt:''})});
+    error_callback:e=>rej(Error(e.type))}).requestAccessToken({prompt:''});
+  setTimeout(()=>rej(Error('окно Google не ответило, попробуйте ещё раз')),90000)});
+function panel(text,b1,f1,b2,f2){
+  $('status').hidden=false;$('st').textContent=text;
+  for(const [id,label,fn] of [['s1',b1,f1],['s2',b2,f2]]){$(id).hidden=!label;$(id).textContent=label||'';$(id).onclick=fn||null}
+}
+const hide=()=>$('status').hidden=true;
+const leave=()=>{sessionStorage.left='1';location.reload()};
+async function doSync(closing){
+  try{
+    panel('Подключаюсь к Google…\nЕсли появится окно Google, подтвердите доступ.','Отмена',leaveCancel);
+    const result=await sync();
+    $('closing').hidden=true;
+    panel('✓ Успешно синхронизировано\n'+result,closing?'Выйти':'Продолжить',closing?leave:hide,closing?'Остаться в сейфе':'Выйти',closing?hide:leave);
+  }catch(e){
+    console.error(e);
+    panel('Синхронизация не выполнена: '+(e.name==='TimeoutError'?'нет ответа от Google':e.message||e.name)+'\nЗаписи остались на этом устройстве.','Вернуться',hide,'Выйти без синхронизации',leave);
+  }
+}
+const leaveCancel=()=>location.reload();
 const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files',NAME='seif-sync.vlt';
 async function api(url,opt={}){
-  const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+tok,...opt.headers}});
+  const r=await fetch(url,{signal:AbortSignal.timeout(180000),...opt,headers:{Authorization:'Bearer '+tok,...opt.headers}});
   if(!r.ok){if(r.status===401)tok=null;throw Error('Google Drive: '+r.status)}return r;
 }
 const unwrap=async(m,pw)=>new Uint8Array(await unseal(m,await kek(pw,m.salt)));
 
 async function sync(){
   await token();
-  document.body.inert=true;
+  $('main').inert=true;
   try{
-    say('Синхронизация…');
+    panel('Синхронизация: скачиваю базу с Google Drive…\nНе закрывайте приложение.');
+    const who=(await (await api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress||'неизвестен';
     const q=encodeURIComponent(`name='${NAME}' and trashed=false`);
     const found=(await (await api(`${API}?q=${q}&orderBy=modifiedTime%20desc&fields=files(id)`)).json()).files;
     let meta=await get('meta','meta'),newRaw=raw,k=key,ckey=key,newPass=pass,cloud=null;
@@ -241,14 +261,15 @@ async function sync(){
     const removed=await dups(list,files,k);
     await apply(meta,list,files,k);
     raw=newRaw;key=k;pass=newPass;
+    panel('Синхронизация: отправляю базу на Google Drive…\nНе закрывайте приложение.');
     const start=await api(found.length?`${UP}/${found[0].id}?uploadType=resumable`:`${UP}?uploadType=resumable`,
       {method:found.length?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(found.length?{}:{name:NAME})});
     await api(start.headers.get('Location'),{method:'PUT',body:await backup()});
     await del('meta','prev');localStorage.dirty='0';badge();
-    say(`Синхронизировано. Заметок: ${notes.length}`+(removed?`, удалено дубликатов: ${removed}`:''));
-  }finally{document.body.inert=false}
+    return `Заметок: ${notes.length}`+(removed?`, удалено дубликатов: ${removed}`:'')+`\nАккаунт: ${who}\n${new Date().toLocaleString('ru-RU')}`;
+  }finally{$('main').inert=false}
 }
-$('sy').onclick=run(sync);
+$('sy').onclick=()=>doSync(false);
 
 $('imp').onchange=run(async()=>{
   const f=$('imp').files[0];if(!f)return;
@@ -337,4 +358,4 @@ $('html').onclick=run(async()=>{
   download(new Blob(out,{type:'text/html'}),stamp('seif-открытый','html'));
 });
 
-run(async()=>{$('nojs').remove();$('see').checked=false;db=await idb();$('pw2').hidden=!!await get('meta','meta');$('pw').focus();if(location.protocol==='file:')$('sy').hidden=true;else{loadGoogle();navigator.serviceWorker?.register('sw.js')}})();
+run(async()=>{$('nojs').remove();if(sessionStorage.left){delete sessionStorage.left;say('Вы вышли из сейфа. Он закрыт.')}$('see').checked=false;db=await idb();$('pw2').hidden=!!await get('meta','meta');$('pw').focus();if(location.protocol==='file:')$('sy').hidden=true;else{loadGoogle();navigator.serviceWorker?.register('sw.js')}})();
