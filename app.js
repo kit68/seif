@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
-let db, key, raw, notes=[], cur, atts=[];
+let db, key, raw, pass, tok, tokEnd=0, notes=[], cur, atts=[];
 const say=s=>$('msg').textContent=s;
 const run=f=>async e=>{try{say('');await f(e)}catch(err){console.error(err);say('Ошибка: '+(err.message||err.name))}};
 
@@ -33,14 +33,17 @@ $('open').onclick=run(async()=>{
     await del('meta','key');
   }
   key=await aes(raw);
-  notes=await Promise.all((await all('notes')).map(async r=>JSON.parse(dec.decode(await unseal(r)))));
+  pass=pw;notes=(await readNotes(await all('notes'),key)).filter(n=>!n.deleted);
   $('pw').value=$('pw2').value='';$('lock').hidden=true;$('main').hidden=false;say('');
-  navigator.storage?.persist?.();render();due();
+  navigator.storage?.persist?.();render();badge();
 });
 $('see').onchange=e=>$('pw').type=$('pw2').type=e.target.checked?'text':'password';
 $('pw2').onkeydown=e=>{if(e.key==='Enter')$('open').click()};
 $('pw').onkeydown=e=>{if(e.key==='Enter')$('open').click()};
-$('lk').onclick=()=>location.reload();
+$('lk').onclick=()=>{if(localStorage.dirty!=='0'&&localStorage.cid&&location.protocol!=='file:'){$('closing').hidden=false;scrollTo(0,0)}else location.reload()};
+$('cq').onclick=()=>location.reload();
+$('cc').onclick=()=>$('closing').hidden=true;
+$('cs').onclick=run(async()=>{await sync();location.reload()});
 let idle;const touch=()=>{clearTimeout(idle);idle=setTimeout(()=>key&&location.reload(),600000)};
 ['pointerdown','keydown'].forEach(e=>addEventListener(e,touch));
 
@@ -52,7 +55,14 @@ const day=t=>new Date(t).toLocaleDateString('ru-RU');
 const dates=n=>{const c=day(n.created||n.time),m=day(n.time);return c===m?c:`создана ${c}, изменена ${m}`};
 const warn=()=>$('rep').checked?`\nВСЕ текущие заметки (${notes.length}) будут УДАЛЕНЫ и заменены.`:'';
 const oldNotes=()=>$('rep').checked?[...notes]:[];
-async function drop(old){for(const n of old){await del('notes',n.id);for(const f of n.files)await del('files',f.id)}notes=notes.filter(n=>!old.includes(n));$('rep').checked=false}
+const badge=()=>$('sy').textContent='Синхронизация с Google'+(localStorage.dirty!=='0'?' •':'');
+const mark=()=>{localStorage.dirty='1';badge()};
+const tomb=x=>Object.assign(x,{deleted:true,time:Date.now(),title:'',text:'',tags:[],files:[]});
+const pack=async(n,k=key)=>({id:n.id,...await seal(enc.encode(JSON.stringify(n)),k)});
+const readNotes=(recs,k)=>Promise.all(recs.map(async r=>JSON.parse(dec.decode(await unseal(r,k)))));
+async function saveNote(n){await put('notes',await pack(n));mark()}
+async function bury(n){const files=n.files;await saveNote(tomb({id:n.id}));for(const f of files)await del('files',f.id)}
+async function drop(old){for(const n of old)await bury(n);notes=notes.filter(n=>!old.includes(n));$('rep').checked=false}
 function linked(text){
   const p=el('pre','');
   text.split(/((?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?)\]])/gi).forEach((part,i)=>{
@@ -70,7 +80,7 @@ function render(){
       el('button','Копировать текст',async()=>{await navigator.clipboard.writeText(n.text);say('Скопировано')}),
       el('button','Изменить',()=>edit(n)),
       el('button','Удалить',async()=>{if(!confirm('Удалить заметку и её файлы?'))return;
-        await del('notes',n.id);for(const f of n.files)await del('files',f.id);notes=notes.filter(x=>x!==n);render()}));
+        notes=notes.filter(x=>x!==n);await bury(n);render()}));
     n.files.forEach(f=>d.append(el('button','Скачать '+f.name,async()=>download(await blobOf(f),f.name))));
     a.append(d,el('small',[dates(n),...n.tags.map(t=>'#'+t)].join(' ')));return a}));
   if(!found.length)$('list').textContent=notes.length?'Ничего не найдено.':'Пока пусто. Создайте первую заметку.';
@@ -91,7 +101,7 @@ $('ok').onclick=run(async()=>{
       atts.push({id,name:f.name,type:f.type,txt:isText?dec.decode(buf):''});
     }
     const n={id:cur?.id||crypto.randomUUID(),title:$('t').value,text:$('x').value,tags:$('tg').value.split(/[\s,#]+/).filter(Boolean),files:atts,created:cur?.created||cur?.time||Date.now(),time:Date.now()};
-    await put('notes',{id:n.id,...await seal(enc.encode(JSON.stringify(n)))});
+    await saveNote(n);
     for(const f of cur?.files||[])if(!atts.some(a=>a.id===f.id))await del('files',f.id);
     notes=notes.filter(x=>x.id!==n.id).concat(n);$('edit').hidden=true;$('fs').value='';render();
   }finally{$('ok').disabled=false}
@@ -107,14 +117,16 @@ $('chg').onclick=()=>{
     if(p.value.length<8||p.value!==p2.value)throw Error('минимум 8 символов, оба поля одинаковые');
     say('Перешифровываю…');
     const newRaw=rnd(32),nk=await aes(newRaw),salt=rnd(16),data={};
-    const meta={id:'meta',salt,...await seal(newRaw,await kek(p.value,salt))};
+    const meta={id:'meta',salt,changed:Date.now(),...await seal(newRaw,await kek(p.value,salt))};
+    const p0=await get('meta','prev'),oldRaw=p0?new Uint8Array(await unseal(p0)):raw;
+    const prev={id:'prev',...await seal(oldRaw,nk)};
     for(const s of ['notes','files']){data[s]=[];for(const r of await all(s))data[s].push({id:r.id,...await seal(await unseal(r),nk)})}
     await new Promise((res,rej)=>{const t=db.transaction(['meta','notes','files'],'readwrite');
-      t.objectStore('meta').clear();t.objectStore('meta').put(meta);
+      t.objectStore('meta').put(meta);t.objectStore('meta').put(prev);
       for(const s in data)data[s].forEach(r=>t.objectStore(s).put(r));
       t.oncomplete=res;t.onabort=()=>rej(t.error)});
-    raw=newRaw;key=nk;box.remove();localStorage.last=0;due();
-    say('Пароль изменён. Сделайте новый бэкап: старые открываются только старым паролем.');
+    raw=newRaw;key=nk;pass=p.value;box.remove();mark();
+    say('Пароль изменён. Синхронизируйте и сохраните новый бэкап: старые открываются только старым паролем.');
     if(confirm('Пароль изменён. Сохранить новый бэкап сейчас?'))$('bk').click()}));
   $('settings').append(box)};
 
@@ -122,42 +134,121 @@ $('chg').onclick=()=>{
 async function backup(){
   const parts=[],index=[];
   for(const s of ['meta','notes','files'])for(const r of await all(s)){
-    index.push({s,id:r.id,iv:[...r.iv],salt:r.salt&&[...r.salt],len:r.data.byteLength});parts.push(r.data)}
+    if(s==='meta'&&r.id!=='meta')continue;
+    index.push({s,id:r.id,iv:[...r.iv],salt:r.salt&&[...r.salt],changed:r.changed,len:r.data.byteLength});parts.push(r.data)}
   const head=enc.encode(JSON.stringify(index));
   return new Blob([new Uint32Array([head.length]),head,...parts]);
 }
-const stamp=()=>'vault-'+new Date().toISOString().slice(0,10)+'.vlt';
-$('save').onclick=run(async()=>download(await backup(),stamp()));
+async function parse(b){
+  const len=new Uint32Array(await b.slice(0,4).arrayBuffer())[0];
+  const index=JSON.parse(await b.slice(4,4+len).text());let pos=4+len;const out={meta:null,notes:[],files:[]};
+  for(const r of index){
+    const rec={id:r.id,iv:new Uint8Array(r.iv),data:await b.slice(pos,pos+=r.len).arrayBuffer()};
+    if(r.salt)rec.salt=new Uint8Array(r.salt);if(r.changed)rec.changed=r.changed;
+    if(r.s==='meta'){if(r.id==='meta')out.meta=rec}else out[r.s].push(rec)}
+  if(pos!==b.size||!out.meta)throw Error('файл бэкапа повреждён');
+  return out;
+}
+const stamp=(p='seif',ext='vlt')=>{const d=new Date(),z=n=>String(n).padStart(2,'0');
+  return `${p}-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.${ext}`};
+$('bk').onclick=run(async()=>download(await backup(),stamp()));
+const write=(meta,noteRecs,fileRecs,wipe)=>new Promise((res,rej)=>{const t=db.transaction(['meta','notes','files'],'readwrite');
+  if(wipe)t.objectStore('meta').clear();t.objectStore('meta').put(meta);
+  for(const [s,list] of [['notes',noteRecs],['files',fileRecs]]){const o=t.objectStore(s);o.clear();list.forEach(r=>o.put(r))}
+  t.oncomplete=res;t.onabort=()=>rej(t.error)});
 $('rs').onchange=run(async()=>{
   const b=$('rs').files[0];if(!b||!confirm('Заменить всё содержимое сейфа данными из бэкапа?'))return;
-  const len=new Uint32Array(await b.slice(0,4).arrayBuffer())[0];
-  const index=JSON.parse(await b.slice(4,4+len).text());let pos=4+len;const recs=[];
-  for(const r of index){recs.push([r.s,{id:r.id,iv:new Uint8Array(r.iv),...(r.salt&&{salt:new Uint8Array(r.salt)}),data:await b.slice(pos,pos+=r.len).arrayBuffer()}])}
-  if(pos!==b.size||!recs.some(r=>r[0]==='meta'))throw Error('файл бэкапа повреждён');
-  await new Promise((res,rej)=>{const t=db.transaction(['meta','notes','files'],'readwrite');
-    ['meta','notes','files'].forEach(s=>t.objectStore(s).clear());recs.forEach(([s,v])=>t.objectStore(s).put(v));
-    t.oncomplete=res;t.onabort=()=>rej(t.error)});
+  const x=await parse(b);await write(x.meta,x.notes,x.files,true);localStorage.dirty='1';
   say('Восстановлено. Введите пароль от этого бэкапа.');
 });
 
-$('cid').value=localStorage.cid||'';
-$('cid').onchange=()=>{localStorage.cid=$('cid').value.trim();loadGoogle()};
-function loadGoogle(){if(!localStorage.cid||window.google)return;const s=el('script','');s.src='https://accounts.google.com/gsi/client';document.head.append(s)}
-const token=()=>new Promise((res,rej)=>{
-  if(!window.google)return rej(Error('укажите Client ID в настройках, проверьте интернет и нажмите ещё раз'));
-  google.accounts.oauth2.initTokenClient({client_id:localStorage.cid,scope:'https://www.googleapis.com/auth/drive.file',
-    callback:r=>r.access_token?res(r.access_token):rej(Error(r.error)),error_callback:e=>rej(Error(e.type))}).requestAccessToken({prompt:''})});
-$('bk').onclick=run(async()=>{
-  const t=await token();say('Отправляю бэкап…');
-  const start=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',{method:'POST',
-    headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({name:stamp()})});
-  if(!start.ok)throw Error('Drive '+start.status);
-  const up=await fetch(start.headers.get('Location'),{method:'PUT',body:await backup()});
-  if(!up.ok)throw Error('Drive '+up.status);
-  localStorage.last=Date.now();due();say('Бэкап сохранён в Google Drive');
+// Дубликаты: совпадают название, текст, теги и вложения. Остаётся самая свежая.
+async function dups(list,files,k){
+  const seen=new Set();let count=0;
+  for(const x of list.filter(n=>!n.deleted).sort((a,b)=>b.time-a.time||a.id.localeCompare(b.id))){
+    const parts=[];
+    for(const f of x.files){const r=files.get(f.id);
+      parts.push(f.name+':'+(r?new Uint8Array(await crypto.subtle.digest('SHA-256',await unseal(r,k))).join('.'):f.id))}
+    const sig=JSON.stringify([x.title,x.text,[...x.tags].sort(),parts.sort()]);
+    if(seen.has(sig)){tomb(x);count++}else seen.add(sig)
+  }
+  return count;
+}
+async function apply(meta,list,files,k){
+  const used=new Set(list.filter(n=>!n.deleted).flatMap(n=>n.files.map(f=>f.id)));
+  await write(meta,await Promise.all(list.map(n=>pack(n,k))),[...files.values()].filter(r=>used.has(r.id)));
+  notes=list.filter(n=>!n.deleted);render();
+}
+$('dd').onclick=run(async()=>{
+  if(!confirm('Удалить полные дубликаты? Из одинаковых заметок останется самая свежая.'))return;
+  const list=await readNotes(await all('notes'),key),files=new Map((await all('files')).map(r=>[r.id,r]));
+  const count=await dups(list,files,key);
+  if(count){await apply(await get('meta','meta'),list,files,key);mark()}
+  say('Удалено дубликатов: '+count);
 });
-function due(){const d=!(Date.now()-localStorage.last<864e5);$('bk').className=d?'p':'';$('bk').textContent=d?'Сделать бэкап (пора)':'Бэкап в Google Drive'}
-setInterval(()=>key&&due(),60000);
+
+$('cid').value=localStorage.cid||'';
+$('cid').onchange=()=>{localStorage.cid=$('cid').value.trim();tok=null;loadGoogle()};
+function loadGoogle(){if(!localStorage.cid||window.google||location.protocol==='file:')return;const s=el('script','');s.src='https://accounts.google.com/gsi/client';document.head.append(s)}
+const token=()=>new Promise((res,rej)=>{
+  if(tok&&Date.now()<tokEnd)return res();
+  if(!window.google){loadGoogle();return rej(Error('укажите Client ID в настройках, проверьте интернет и нажмите ещё раз'))}
+  google.accounts.oauth2.initTokenClient({client_id:localStorage.cid,scope:'https://www.googleapis.com/auth/drive.file',
+    callback:r=>{if(!r.access_token)return rej(Error(r.error));tok=r.access_token;tokEnd=Date.now()+3300000;res()},
+    error_callback:e=>rej(Error(e.type))}).requestAccessToken({prompt:''})});
+const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files',NAME='seif-sync.vlt';
+async function api(url,opt={}){
+  const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+tok,...opt.headers}});
+  if(!r.ok){if(r.status===401)tok=null;throw Error('Google Drive: '+r.status)}return r;
+}
+const unwrap=async(m,pw)=>new Uint8Array(await unseal(m,await kek(pw,m.salt)));
+
+async function sync(){
+  await token();
+  document.body.inert=true;
+  try{
+    say('Синхронизация…');
+    const q=encodeURIComponent(`name='${NAME}' and trashed=false`);
+    const found=(await (await api(`${API}?q=${q}&orderBy=modifiedTime%20desc&fields=files(id)`)).json()).files;
+    let meta=await get('meta','meta'),newRaw=raw,k=key,ckey=key,newPass=pass,cloud=null;
+    if(found.length){
+      cloud=await parse(await (await api(`${API}/${found[0].id}?alt=media`)).blob());
+      const cm=cloud.meta;
+      if(cm.salt.join()!==meta.salt.join()){
+        let other=null;
+        const newer=(meta.changed||0)>(cm.changed||0),prev=await get('meta','prev');
+        if(newer&&prev)other=new Uint8Array(await unseal(prev));
+        else try{other=await unwrap(cm,pass)}catch{}
+        if(!other){
+          const p=prompt('Пароль общей базы на Google Drive отличается (возможно, изменён на другом устройстве). Введите его:');
+          if(!p)throw Error('синхронизация отменена');
+          try{other=await unwrap(cm,p)}catch{throw Error('неверный пароль общей базы')}
+          newPass=p;
+        }
+        ckey=await aes(other);
+        if(!newer){newRaw=other;k=ckey;meta=cm}
+      }
+    }
+    const mine=await readNotes(await all('notes'),key),theirs=cloud?await readNotes(cloud.notes,ckey):[];
+    const map=new Map();
+    for(const n of [...theirs,...mine]){const o=map.get(n.id);if(!o||n.time>=o.time)map.set(n.id,n)}
+    const list=[...map.values()],files=new Map();
+    const local=new Map((await all('files')).map(r=>[r.id,r])),remote=new Map((cloud?.files||[]).map(r=>[r.id,r]));
+    for(const n of list)for(const f of n.files){
+      const [r,from]=local.has(f.id)?[local.get(f.id),key]:[remote.get(f.id),ckey];
+      if(r)files.set(f.id,from===k?r:{id:f.id,...await seal(await unseal(r,from),k)});
+    }
+    const removed=await dups(list,files,k);
+    await apply(meta,list,files,k);
+    raw=newRaw;key=k;pass=newPass;
+    const start=await api(found.length?`${UP}/${found[0].id}?uploadType=resumable`:`${UP}?uploadType=resumable`,
+      {method:found.length?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(found.length?{}:{name:NAME})});
+    await api(start.headers.get('Location'),{method:'PUT',body:await backup()});
+    await del('meta','prev');localStorage.dirty='0';badge();
+    say(`Синхронизировано. Заметок: ${notes.length}`+(removed?`, удалено дубликатов: ${removed}`:''));
+  }finally{document.body.inert=false}
+}
+$('sy').onclick=run(sync);
 
 $('imp').onchange=run(async()=>{
   const f=$('imp').files[0];if(!f)return;
@@ -174,7 +265,7 @@ $('imp').onchange=run(async()=>{
         files.push({id,name:a.name,type:a.type||'',txt:''});
       }
       const n={id:crypto.randomUUID(),title:String(x.title||''),text:String(x.text||''),tags:hash(String(x.text||''),(x.tags||[]).map(String)),files,time:Date.parse(x.date)||Date.now()};
-      await put('notes',{id:n.id,...await seal(enc.encode(JSON.stringify(n)))});notes.push(n);
+      await saveNote(n);notes.push(n);
       say('Импорт: '+(++count)+' из '+list.length);
     }
     await drop(old);render();say('Импортировано: '+count+'. Проверьте записи и удалите файл импорта.');return;
@@ -187,7 +278,7 @@ $('imp').onchange=run(async()=>{
   const old=oldNotes();
   for(const text of blocks){
     const n={id:crypto.randomUUID(),title:text.split('\n')[0].slice(0,80),text,tags:hash(text,['импорт']),files:[],time:Date.now()};
-    await put('notes',{id:n.id,...await seal(enc.encode(JSON.stringify(n)))});notes.push(n);
+    await saveNote(n);notes.push(n);
   }
   await drop(old);render();say('Импортировано: '+blocks.length+'. Проверьте записи и удалите исходный текстовый файл.');
 });
@@ -230,7 +321,7 @@ $('tga').onchange=run(async()=>{
     for(const f of x.src){const id=crypto.randomUUID();await put('files',{id,...await seal(await f.arrayBuffer())});files.push({id,name:f.name,type:f.type,txt:''})}
     const date=new Date(x.time);
     const n={id:crypto.randomUUID(),title:(x.text.split('\n')[0]||files[0].name+' '+date.toLocaleDateString('ru')).slice(0,80),text:x.text,tags:hash(x.text,['импорт',String(date.getFullYear())]),files,time:x.time};
-    await put('notes',{id:n.id,...await seal(enc.encode(JSON.stringify(n)))});notes.push(n);
+    await saveNote(n);notes.push(n);
     say('Импорт: '+(++count)+' из '+list.length);
   }
   await drop(old);render();say(`Импортировано заметок: ${count}, файлов: ${total}, не найдено: ${missing}. Проверьте записи.`);
@@ -243,7 +334,7 @@ $('html').onclick=run(async()=>{
   const out=['<!doctype html><meta charset="utf-8"><title>Сейф</title>'];
   for(const n of notes){out.push(`<h2>${esc(n.title)}</h2><p>${esc(n.tags.join(' '))}</p><pre>${esc(n.text)}</pre>`);
     for(const f of n.files)out.push(`<p><a download="${esc(f.name)}" href="${await uri(await blobOf(f))}">${esc(f.name)}</a></p>`)}
-  download(new Blob(out,{type:'text/html'}),'vault-открытый.html');
+  download(new Blob(out,{type:'text/html'}),stamp('seif-открытый','html'));
 });
 
-run(async()=>{$('nojs').remove();$('see').checked=false;db=await idb();$('pw2').hidden=!!await get('meta','meta');$('pw').focus();loadGoogle();navigator.serviceWorker?.register('sw.js')})();
+run(async()=>{$('nojs').remove();$('see').checked=false;db=await idb();$('pw2').hidden=!!await get('meta','meta');$('pw').focus();if(location.protocol==='file:')$('sy').hidden=true;else{loadGoogle();navigator.serviceWorker?.register('sw.js')}})();
