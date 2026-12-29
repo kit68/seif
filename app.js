@@ -151,7 +151,10 @@ async function parse(b){
 }
 const stamp=(p='seif',ext='vlt')=>{const d=new Date(),z=n=>String(n).padStart(2,'0');
   return `${p}-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.${ext}`};
-$('bk').onclick=run(async()=>download(await backup(),stamp()));
+$('bk').onclick=run(async()=>{download(await backup(),stamp());localStorage.last=Date.now();due()});
+function due(){const late=!(Date.now()-localStorage.last<864e5),s=$('bk').style;
+  s.background=late?'#b3261e':'';s.color=late?'#fff':'';s.borderColor=late?'#b3261e':''}
+due();setInterval(due,60000);document.addEventListener('visibilitychange',due);
 const write=(meta,noteRecs,fileRecs,wipe)=>new Promise((res,rej)=>{const t=db.transaction(['meta','notes','files'],'readwrite');
   if(wipe)t.objectStore('meta').clear();t.objectStore('meta').put(meta);
   for(const [s,list] of [['notes',noteRecs],['files',fileRecs]]){const o=t.objectStore(s);o.clear();list.forEach(r=>o.put(r))}
