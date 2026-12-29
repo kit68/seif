@@ -38,7 +38,7 @@ $('open').onclick=run(async()=>{
   navigator.storage?.persist?.();render();due();
 });
 $('see').onchange=e=>$('pw').type=$('pw2').type=e.target.checked?'text':'password';
-$('pw2').onkeydown=e=>e.key==='Enter'&&$('open').click();
+$('pw2').onkeydown=e=>{if(e.key==='Enter')$('open').click()};
 $('pw').onkeydown=e=>{if(e.key==='Enter')$('open').click()};
 $('lk').onclick=()=>location.reload();
 let idle;const touch=()=>{clearTimeout(idle);idle=setTimeout(()=>key&&location.reload(),600000)};
