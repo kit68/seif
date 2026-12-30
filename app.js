@@ -248,6 +248,7 @@ async function query(q){
 const current=async()=>{const m=(await query("name='sf-meta'"))[0];return m&&{meta:m,folder:m.parents[0]}};
 const listFolder=id=>query(`'${id}' in parents`);
 const download2=async id=>(await api(`${API}/${id}?alt=media`)).blob();
+const FOLDER='notes(no delete)';
 const state=()=>JSON.parse(localStorage.idx||'{"md":{}}');
 async function upload(name,blob,folder,id){
   const info=id?{}:{name,parents:[folder]},fields='&fields=id,md5Checksum';
@@ -342,7 +343,8 @@ async function sync(pull){
     const rotate=!!cur&&meta.salt.join()!==cm.salt.join();
     if(!pull){
       const fresh=!cur||rotate;
-      if(fresh)folder=(await (await api(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Сейф (не изменять)',mimeType:'application/vnd.google-apps.folder'})})).json()).id;
+      if(!fresh)await api(`${API}/${folder}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:FOLDER})});
+      if(fresh)folder=(await (await api(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:FOLDER,mimeType:'application/vnd.google-apps.folder'})})).json()).id;
       if(fresh)for(const x in md)delete md[x];
       const jobs=[];
       for(const r of await all('files'))if(fresh||!byName.has('sf-f-'+r.id))jobs.push(['sf-f-'+r.id,r]);
