@@ -178,6 +178,16 @@ $('rs').onchange=run(async()=>{
   say('Восстановлено. Введите пароль от этого бэкапа.');
 });
 
+$('gf').onchange=run(async()=>{
+  const map=new Map([...$('gf').files].map(f=>[f.name.replace(/\.[^.]*$/,''),f]));$('gf').value='';
+  const m=map.get('sf-meta');if(!m)throw Error('в папке нет файла sf-meta: выберите папку notes(no delete)');
+  const x=JSON.parse(await m.text()),meta={id:'meta',salt:unb64(x.salt),iv:unb64(x.iv),data:unb64(x.data),changed:x.changed};
+  const read=p=>Promise.all([...map].filter(([n])=>n.startsWith(p)).map(([n,f])=>fromBlob(n.slice(5),f)));
+  const noteRecs=await read('sf-n-'),fileRecs=await read('sf-f-');
+  if(!confirm(`Заменить всё содержимое сейфа базой из папки? Заметок (с отметками об удалении): ${noteRecs.length}, вложений: ${fileRecs.length}`))return;
+  await write(meta,noteRecs,fileRecs,true);localStorage.dirty='1';localStorage.removeItem('idx');localStorage.removeItem('base');$('pw2').hidden=true;
+  say('База загружена. Введите пароль от общей базы.');
+});
 // Дубликаты: совпадают название, текст, теги и вложения. Остаётся самая свежая.
 async function dups(list,files,k){
   const seen=new Map();let count=0;
@@ -458,4 +468,4 @@ $('html').onclick=run(async()=>{
   download(new Blob(out,{type:'text/html'}),stamp('seif-открытый','html'));
 });
 
-run(async()=>{$('nojs').remove();if(sessionStorage.left){delete sessionStorage.left;say('Вы вышли из сейфа. Он закрыт.')}$('see').checked=false;db=await idb();$('pw2').hidden=!!await get('meta','meta');$('pw').focus();if(location.protocol==='file:')$('sy').hidden=true;else{loadGoogle();navigator.serviceWorker?.register('sw.js')}})();
+run(async()=>{$('nojs').remove();if(sessionStorage.left){delete sessionStorage.left;say('Вы вышли из сейфа. Он закрыт.')}$('see').checked=false;db=await idb();$('pw2').hidden=!!await get('meta','meta');$('pw').focus();if(location.protocol==='file:')$('sy').hidden=$('cid').parentNode.hidden=true;else{$('gf').closest('p').hidden=true;loadGoogle();navigator.serviceWorker?.register('sw.js')}})();
