@@ -27,7 +27,7 @@ $('open').onclick=run(async()=>{
   if(!m){
     if(pw.length<8)throw Error('для нового сейфа задайте пароль не короче 8 символов');
     if($('pw2').value!==pw)throw Error('пароли не совпали');
-    raw=rnd(32);await wrap(pw);
+    raw=rnd(32);await wrap(pw);['rev','base','dirty'].forEach(x=>localStorage.removeItem(x));
   }else{
     try{raw=new Uint8Array(await unseal(m,await kek(pw,m.salt)))}catch{throw Error('неверный пароль')}
     await del('meta','key');
@@ -55,7 +55,15 @@ const day=t=>new Date(t).toLocaleDateString('ru-RU');
 const dates=n=>{const c=day(n.created||n.time),m=day(n.time);return c===m?c:`создана ${c}, изменена ${m}`};
 const warn=()=>$('rep').checked?`\nВСЕ текущие заметки (${notes.length}) будут УДАЛЕНЫ и заменены.`:'';
 const oldNotes=()=>$('rep').checked?[...notes]:[];
-const badge=()=>$('sy').textContent='Синхронизация с Google'+(localStorage.dirty!=='0'?' •':'');
+let remote=false;
+const badge=()=>{const need=localStorage.dirty!=='0'||remote,b=$('sy'),s=b.style;
+  b.textContent='Синхронизация с Google'+(need?' •':'');s.background=need?'#b3261e':'';s.borderColor=need?'#b3261e':'';s.color=need?'#fff':''};
+const listDrive=async()=>(await (await api(`${API}?q=${encodeURIComponent(`name='${NAME}' and trashed=false`)}&orderBy=modifiedTime%20desc&fields=files(id,md5Checksum)`)).json()).files;
+async function check(){
+  if(!key||!tok||Date.now()>=tokEnd||document.hidden)return;
+  try{const f=(await listDrive())[0];remote=!!f&&f.md5Checksum!==localStorage.rev;badge()}catch(e){console.warn(e)}
+}
+setInterval(check,300000);document.addEventListener('visibilitychange',check);
 const mark=()=>{localStorage.dirty='1';badge()};
 const tomb=x=>Object.assign(x,{deleted:true,time:Date.now(),title:'',text:'',tags:[],files:[]});
 const pack=async(n,k=key)=>({id:n.id,...await seal(enc.encode(JSON.stringify(n)),k)});
@@ -161,7 +169,7 @@ const write=(meta,noteRecs,fileRecs,wipe)=>new Promise((res,rej)=>{const t=db.tr
   t.oncomplete=res;t.onabort=()=>rej(t.error)});
 $('rs').onchange=run(async()=>{
   const b=$('rs').files[0];if(!b||!confirm('Заменить всё содержимое сейфа данными из бэкапа?'))return;
-  const x=await parse(b);await write(x.meta,x.notes,x.files,true);localStorage.dirty='1';
+  const x=await parse(b);await write(x.meta,x.notes,x.files,true);localStorage.dirty='1';localStorage.removeItem('rev');localStorage.removeItem('base');
   say('Восстановлено. Введите пароль от этого бэкапа.');
 });
 
@@ -231,10 +239,11 @@ async function sync(){
   try{
     panel('Синхронизация: скачиваю базу с Google Drive…\nНе закрывайте приложение.');
     const who=(await (await api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).json()).user?.emailAddress||'неизвестен';
-    const q=encodeURIComponent(`name='${NAME}' and trashed=false`);
-    const found=(await (await api(`${API}?q=${q}&orderBy=modifiedTime%20desc&fields=files(id)`)).json()).files;
+    const found=await listDrive();
+    const same=!!found[0]?.md5Checksum&&found[0].md5Checksum===localStorage.rev;
+    if(same&&localStorage.dirty==='0'){remote=false;badge();return `Изменений нет, база не передавалась.\nАккаунт: ${who}`}
     let meta=await get('meta','meta'),newRaw=raw,k=key,ckey=key,newPass=pass,cloud=null;
-    if(found.length){
+    if(found.length&&!same){
       cloud=await parse(await (await api(`${API}/${found[0].id}?alt=media`)).blob());
       const cm=cloud.meta;
       if(cm.salt.join()!==meta.salt.join()){
@@ -253,23 +262,35 @@ async function sync(){
       }
     }
     const mine=await readNotes(await all('notes'),key),theirs=cloud?await readNotes(cloud.notes,ckey):[];
-    const map=new Map();
-    for(const n of [...theirs,...mine]){const o=map.get(n.id);if(!o||n.time>=o.time)map.set(n.id,n)}
-    const list=[...map.values()],files=new Map();
-    const local=new Map((await all('files')).map(r=>[r.id,r])),remote=new Map((cloud?.files||[]).map(r=>[r.id,r]));
+    const map=new Map(),base=JSON.parse(localStorage.base||'{}'),alias=new Map(),copies=[];
+    for(const n of theirs)map.set(n.id,n);
+    const look=n=>JSON.stringify([!!n.deleted,n.title,n.text,n.tags,n.files.map(f=>f.name)]);
+    for(const n of mine){
+      const o=map.get(n.id);if(!o){map.set(n.id,n);continue}
+      const [win,lose]=n.time>=o.time?[n,o]:[o,n],b=base[n.id];
+      map.set(n.id,win);
+      // изменена на обоих устройствах после последней синхронизации: сохраняем обе версии
+      if(b&&n.time!==b&&o.time!==b&&!lose.deleted&&look(n)!==look(o))
+        copies.push({...lose,id:crypto.randomUUID(),tags:[...new Set([...lose.tags,'конфликт'])],
+          files:lose.files.map(f=>{const id=crypto.randomUUID();alias.set(id,f.id);return{...f,id}})});
+    }
+    const list=[...map.values(),...copies],files=new Map();
+    const local=new Map((await all('files')).map(r=>[r.id,r])),cloudFiles=new Map((cloud?.files||[]).map(r=>[r.id,r]));
     for(const n of list)for(const f of n.files){
-      const [r,from]=local.has(f.id)?[local.get(f.id),key]:[remote.get(f.id),ckey];
-      if(r)files.set(f.id,from===k?r:{id:f.id,...await seal(await unseal(r,from),k)});
+      const src=alias.get(f.id)||f.id;
+      const [r,from]=local.has(src)?[local.get(src),key]:[cloudFiles.get(src),ckey];
+      if(r)files.set(f.id,from===k?{...r,id:f.id}:{id:f.id,...await seal(await unseal(r,from),k)});
     }
     const removed=await dups(list,files,k);
     await apply(meta,list,files,k);
     raw=newRaw;key=k;pass=newPass;
     panel('Синхронизация: отправляю базу на Google Drive…\nНе закрывайте приложение.');
-    const start=await api(found.length?`${UP}/${found[0].id}?uploadType=resumable`:`${UP}?uploadType=resumable`,
+    const start=await api((found.length?`${UP}/${found[0].id}`:UP)+'?uploadType=resumable&fields=id,md5Checksum',
       {method:found.length?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(found.length?{}:{name:NAME})});
-    await api(start.headers.get('Location'),{method:'PUT',body:await backup()});
+    const done=await (await api(start.headers.get('Location'),{method:'PUT',body:await backup()})).json();
+    localStorage.rev=done.md5Checksum||'';localStorage.base=JSON.stringify(Object.fromEntries(list.map(n=>[n.id,n.time])));remote=false;
     await del('meta','prev');localStorage.dirty='0';badge();
-    return `Заметок: ${notes.length}`+(removed?`, удалено дубликатов: ${removed}`:'')+`\nАккаунт: ${who}\n${new Date().toLocaleString('ru-RU')}`;
+    return `Заметок: ${notes.length}`+(removed?`, удалено дубликатов: ${removed}`:'')+(copies.length?`\nИзменены на двух устройствах: ${copies.length}, вторые версии сохранены с тегом #конфликт`:'')+`\nАккаунт: ${who}\n${new Date().toLocaleString('ru-RU')}`;
   }finally{$('main').inert=false}
 }
 $('sy').onclick=()=>doSync(false);
