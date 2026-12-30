@@ -59,7 +59,7 @@ const warn=()=>$('rep').checked?`\nВСЕ текущие заметки (${notes
 const oldNotes=()=>$('rep').checked?[...notes]:[];
 let remote=false,tokP=null;
 const badge=()=>{const local=localStorage.dirty!=='0',need=local||remote,b=$('sy'),s=b.style;
-  b.textContent=local?'Сохранить изменения в базе':remote?'Обновить из Google':'Синхронизация с Google';
+  b.title=local?'Сохранить изменения в базе':remote?'Обновить из Google':'Синхронизация с Google';b.setAttribute('aria-label',b.title);
   s.background=s.borderColor=need?'#b3261e':'';s.color=need?'#fff':''};
 async function check(){
   if(!key||!tok||Date.now()>=tokEnd||document.hidden||$('main').inert)return;
@@ -99,7 +99,7 @@ $('q').oninput=render;
 
 function drawAtt(){$('att').replaceChildren(...atts.map(f=>el('button','Убрать '+f.name,()=>{atts=atts.filter(x=>x!==f);drawAtt()})))}
 function edit(n){cur=n;atts=[...(n?.files||[])];$('t').value=n?.title||'';$('tg').value=n?.tags.join(' ')||'';$('x').value=n?.text||'';$('fs').value='';drawAtt();$('edit').hidden=false;scrollTo(0,0)}
-$('new').onclick=()=>edit();
+$('new').onclick=()=>{view(false);edit()};
 $('no').onclick=()=>$('edit').hidden=true;
 $('ok').onclick=run(async()=>{
   $('ok').disabled=true;
@@ -117,7 +117,9 @@ $('ok').onclick=run(async()=>{
   }finally{$('ok').disabled=false}
 });
 
-$('set').onclick=()=>$('settings').hidden=!$('settings').hidden;
+const view=on=>{$('settings').hidden=!on;$('nls').hidden=!on;$('nl').open=!on;$('q').hidden=on;if(on)$('edit').hidden=true};
+$('set').onclick=()=>view($('settings').hidden);
+$('back').onclick=()=>view(false);
 $('chg').onclick=()=>{
   if($('chgbox'))return;
   const box=el('div',''),p=el('input',''),p2=el('input',''),l=el('label',' Показать пароль'),c=el('input','');
@@ -163,7 +165,8 @@ const stamp=(p='seif',ext='vlt')=>{const d=new Date(),z=n=>String(n).padStart(2,
   return `${p}-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.${ext}`};
 $('bk').onclick=run(async()=>{download(await backup(),stamp());localStorage.last=Date.now();due()});
 function due(){const late=!(Date.now()-localStorage.last<864e5),s=$('bk').style;
-  s.background=late?'#b3261e':'';s.color=late?'#fff':'';s.borderColor=late?'#b3261e':''}
+  s.background=late?'#b3261e':'';s.color=late?'#fff':'';s.borderColor=late?'#b3261e':'';
+  const g=$('set');g.style.background=s.background;g.style.color=s.color;g.style.borderColor=s.borderColor;g.title=late?'Настройки: пора сохранить копию на устройство':'Настройки'}
 due();setInterval(due,60000);document.addEventListener('visibilitychange',due);
 const write=(meta,noteRecs,fileRecs,wipe)=>new Promise((res,rej)=>{const t=db.transaction(['meta','notes','files'],'readwrite');
   if(wipe)t.objectStore('meta').clear();t.objectStore('meta').put(meta);
