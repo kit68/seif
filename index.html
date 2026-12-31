@@ -10,7 +10,7 @@ input,textarea{width:100%;margin:4px 0}textarea{min-height:180px}button{cursor:p
 pre{white-space:pre-wrap;font-family:ui-monospace,monospace;margin:6px 0}[hidden]{display:none!important}
 .ib{display:inline-flex;align-items:center;justify-content:center;width:48px;height:44px;padding:0;margin-right:8px}#nls{cursor:pointer;margin:12px 0}
 </style></head><body>
-<h1>Сейф <small style="font-size:12px;opacity:.6">версия 17++</small></h1>
+<h1>Сейф <small style="font-size:12px;opacity:.6">версия 17+++</small></h1>
 <p id="nojs"><b>Программа не запущена: это предпросмотр. Сохраните файл и откройте его в Google Chrome.</b></p>
 <section id="lock">
 <input id="pw" type="password" placeholder="Пароль (новый сейф: от 8 символов)">
@@ -27,12 +27,12 @@ pre{white-space:pre-wrap;font-family:ui-monospace,monospace;margin:6px 0}[hidden
 <div id="bar"><button class="ib p" id="new" title="Новая заметка" aria-label="Новая заметка"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="ib p" id="sy" title="Синхронизация с Google" aria-label="Синхронизация с Google"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2M19 2v4.5h-4.5M21 12a9 9 0 0 1-15.5 6.2M5 22v-4.5h4.5"/><text x="12" y="15.6" font-size="10" font-weight="700" font-family="system-ui,sans-serif" text-anchor="middle" fill="currentColor" stroke="none">G</text></svg></button><button class="ib" id="set" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M4.9 19.1l2.2-2.2M16.9 7.1l2.2-2.2"/></svg></button><button class="ib" id="lk" title="Закрыть сейф" aria-label="Закрыть сейф"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H4v18h6M15 8l5 4-5 4M20 12H9"/></svg></button></div>
 <div id="closing" hidden><p><b>Есть несинхронизированные изменения.</b></p><button class="p" id="cs">Синхронизировать и закрыть</button><button id="cq">Закрыть без синхронизации</button><button id="cc">Отмена</button></div>
 <div id="settings" hidden>
-<button id="back">← Назад к заметкам</button><br><button id="bk">Сохранить на устройство</button><br>
+<button id="back">← Назад к заметкам</button><br>
 <label><input id="rep" type="checkbox" style="width:auto"> При импорте заменить всё текущее (иначе добавить)</label><br>
 <label><input id="ht" type="checkbox" checked style="width:auto"> При импорте добавлять #слова в теги</label><br>
 <label>Импорт из .txt или .json<input id="imp" type="file" accept=".txt,.json,text/plain,application/json"></label>
 <label>Импорт из Telegram: выберите папку экспорта<input id="tga" type="file" webkitdirectory></label>
-<button id="chg">Сменить пароль</button><button id="dd">Удалить дубликаты</button><button id="html">Экспорт в HTML без шифрования</button>
+<button id="chg">Сменить пароль</button><button id="dd">Удалить дубликаты</button><button id="html">Экспорт в HTML без шифрования</button><button id="bk">Сохранить зашифрованным</button>
 <label style="display:block;margin-top:12px">Google OAuth Client ID (для синхронизации)<br><small>Оканчивается на .apps.googleusercontent.com</small><input id="cid" placeholder="Google OAuth Client ID (для Drive)"></label>
 </div>
 <div id="edit" hidden><input id="t" placeholder="Название"><input id="tg" placeholder="Теги через пробел"><textarea id="x" placeholder="Текст, пароли"></textarea>

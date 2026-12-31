@@ -50,7 +50,7 @@ let idle;const touch=()=>{clearTimeout(idle);idle=setTimeout(()=>key&&location.r
 ['pointerdown','keydown'].forEach(e=>addEventListener(e,touch));
 
 function el(tag,text,onclick){const e=document.createElement(tag);e.textContent=text;if(onclick)e.onclick=run(onclick);return e}
-function download(blob,name){const a=el('a','');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+function download(blob,name){const a=el('a','');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 const blobOf=async f=>new Blob([await unseal(await get('files',f.id))],{type:f.type});
 
 const day=t=>new Date(t).toLocaleDateString('ru-RU');
@@ -163,7 +163,17 @@ async function parse(b){
 }
 const stamp=(p='seif',ext='vlt')=>{const d=new Date(),z=n=>String(n).padStart(2,'0');
   return `${p}-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.${ext}`};
-$('bk').onclick=run(async()=>{download(await backup(),stamp());localStorage.last=Date.now();due()});
+const saved=()=>{localStorage.last=Date.now();due()};
+$('bk').onclick=run(async()=>{
+  const name=stamp(),blob=new Blob([await backup()],{type:'application/octet-stream'});
+  const toFile=()=>{download(blob,name);saved()};
+  const file=new File([blob],name,{type:blob.type});
+  if(!(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]})))return toFile();
+  panel('Копия готова: '+name,'Сохранить или отправить',async()=>{
+    try{await navigator.share({files:[file]});saved();hide()}
+    catch(e){if(e.name!=='AbortError'){hide();say('Ошибка: '+e.name+'. Попробуйте «Сохранить» ещё раз и выберите «Скачать».')}}},
+    'Скачать',()=>{toFile();hide()});
+});
 function due(){const late=!(Date.now()-localStorage.last<864e5),s=$('bk').style;
   s.background=late?'#b3261e':'';s.color=late?'#fff':'';s.borderColor=late?'#b3261e':'';
   const g=$('set');g.style.background=s.background;g.style.color=s.color;g.style.borderColor=s.borderColor;g.title=late?'Настройки: пора сохранить копию на устройство':'Настройки'}
