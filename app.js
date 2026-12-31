@@ -163,17 +163,7 @@ async function parse(b){
 }
 const stamp=(p='seif',ext='vlt')=>{const d=new Date(),z=n=>String(n).padStart(2,'0');
   return `${p}-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.${ext}`};
-const saved=()=>{localStorage.last=Date.now();due()};
-$('bk').onclick=run(async()=>{
-  const name=stamp(),blob=new Blob([await backup()],{type:'application/octet-stream'});
-  const toFile=()=>{download(blob,name);saved()};
-  const file=new File([blob],name,{type:blob.type});
-  if(!(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]})))return toFile();
-  panel('Копия готова: '+name,'Сохранить или отправить',async()=>{
-    try{await navigator.share({files:[file]});saved();hide()}
-    catch(e){if(e.name!=='AbortError'){hide();say('Ошибка: '+e.name+'. Попробуйте «Сохранить» ещё раз и выберите «Скачать».')}}},
-    'Скачать',()=>{toFile();hide()});
-});
+$('bk').onclick=run(async()=>{download(new Blob([await backup()],{type:'application/octet-stream'}),stamp());localStorage.last=Date.now();due()});
 function due(){const late=!(Date.now()-localStorage.last<864e5),s=$('bk').style;
   s.background=late?'#b3261e':'';s.color=late?'#fff':'';s.borderColor=late?'#b3261e':'';
   const g=$('set');g.style.background=s.background;g.style.color=s.color;g.style.borderColor=s.borderColor;g.title=late?'Настройки: пора сохранить копию на устройство':'Настройки'}
